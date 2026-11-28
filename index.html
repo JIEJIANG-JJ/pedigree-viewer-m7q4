@@ -21,7 +21,9 @@ iframe{width:100%;height:100%;height:100dvh;border:0;display:block}iframe[hidden
 'use strict';
 async function openChart(){
  const msg=document.getElementById('message');
- const encoded=location.hash.slice(1).replace(/^k=/,'');
+ const encoded=location.hash.slice(1).replace(/^k=/,'').split(/[?#&]/,1)[0];
+ document.getElementById('chart').hidden=true;
+ document.getElementById('status').hidden=false;
  if(!/^[A-Za-z0-9_-]{43}$/.test(encoded)){
    msg.textContent='请从分享消息中打开完整链接，包括井号后面的查看码。';
    return;
@@ -46,5 +48,6 @@ async function openChart(){
  }
 }
 openChart();
+window.addEventListener('hashchange',openChart);
 </script>
 </body></html>
