@@ -6,48 +6,76 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self' about:; img-src data:; base-uri 'none'; form-action 'none'">
-<title>TRAMP 小鼠谱系图</title>
+<title>TRAMP 小鼠谱系与笼位</title>
 <style>
-*{box-sizing:border-box}html,body{padding:0;margin:0;height:100%;background:#f6f8f5;color:#24473c;font:16px/1.6 'Microsoft YaHei',system-ui,sans-serif}
-#status{position:absolute;inset:0;display:grid;place-content:center;padding:25px}#status[hidden]{display:none}
-h1{margin:0 0 6px;font-size:1.35rem}p{max-width:32em;margin:0}
-iframe{width:100%;height:100%;height:100dvh;border:0;display:block}iframe[hidden]{display:none}
-</style>
-</head>
-<body>
-<main id="status" aria-live="polite"><h1>TRAMP 小鼠谱系图</h1><p id="message">正在打开分享的谱系图…</p></main>
-<iframe id="chart" title="TRAMP 小鼠只读谱系图" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" hidden></iframe>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#f6f8f5;color:#254b40;font:16px/1.5 system-ui,'Microsoft YaHei',sans-serif}
+body{display:flex;flex-direction:column;height:100%;height:100dvh}
+nav{display:flex;justify-content:center;gap:5px;background:#fff;padding:6px max(10px,env(safe-area-inset-right));border-bottom:1px solid #cbd9d1}
+button{cursor:pointer;font:inherit;color:#245345;background:#fff;border:1px solid #afc7bb;border-radius:8px;padding:7px 17px}
+nav button{flex:0 1 190px}button[aria-pressed=true]{background:#215847;color:white;border-color:#215847}
+main{position:relative;min-height:0;flex:1}iframe{border:0;width:100%;height:100%;display:block;background:white}
+#status{height:100%;display:grid;place-content:center;text-align:center;padding:20px;gap:12px}#status p{margin:0}#retry{justify-self:center}
+</style></head><body>
+<nav aria-label="切换视图" hidden><button aria-controls="chart" aria-pressed="true">小鼠谱系</button><button aria-controls="cages" aria-pressed="false">当前笼位</button></nav>
+<main>
+<div id="status" role="status"><p id="message">正在打开小鼠谱系…</p><button id="retry" hidden>重新加载</button></div>
+<iframe id="chart" title="小鼠谱系" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" hidden></iframe>
+<iframe id="cages" title="当前笼位" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" hidden></iframe>
+</main>
 <script>
 'use strict';
-async function openChart(){
- const msg=document.getElementById('message');
- const encoded=location.hash.slice(1).replace(/^k=/,'').split(/[?#&]/,1)[0];
- document.getElementById('chart').hidden=true;
- document.getElementById('status').hidden=false;
- if(!/^[A-Za-z0-9_-]{43}$/.test(encoded)){
-   msg.textContent='请从分享消息中打开完整链接，包括井号后面的查看码。';
-   return;
- }
- if(!globalThis.crypto||!crypto.subtle){
-   msg.textContent='当前浏览器缺少安全解密功能。请复制完整链接，用手机系统浏览器或电脑浏览器打开。';
-   return;
- }
- try{
-   const keyBytes=Uint8Array.from(atob(encoded.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
-   const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['decrypt']);
-   const response=await fetch('./chart-c476831abd4c4011.bin',{credentials:'omit',referrerPolicy:'no-referrer'});
-   if(!response.ok)throw new Error('chart fetch');
-   const bytes=new Uint8Array(await response.arrayBuffer());
-   const content=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12));
-   const iframe=document.getElementById('chart');
-   iframe.srcdoc=new TextDecoder().decode(content);
-   iframe.hidden=false;
-   document.getElementById('status').hidden=true;
- }catch{
-   msg.textContent='谱系图未能打开。请检查网络，并从分享消息中重新打开完整链接。';
- }
+const nav=document.querySelector('nav'),buttons=[...nav.querySelectorAll('button')];
+const statusBox=document.querySelector('#status'),message=document.querySelector('#message'),retry=document.querySelector('#retry');
+const frames=[...document.querySelectorAll('iframe')];
+let key,manifest,active=0,request=0;
+function notice(text,canRetry=false){statusBox.hidden=false;message.textContent=text;retry.hidden=!canRetry}
+async function select(index){
+  active=index;
+  const ticket=++request;
+  frames.forEach(f=>f.hidden=true);
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+  const frame=frames[index];
+  if(frame.hasAttribute('srcdoc')){statusBox.hidden=true;frame.hidden=false;return}
+  notice('正在打开'+frame.title+'…');
+  try{
+    if(!manifest){
+      const res=await fetch('./current.json?t='+Date.now(),{cache:'no-store',credentials:'omit'});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(ticket!==request)return;
+      manifest=data;
+    }
+    const file=manifest[frame.id];
+    if(!/^chart-[0-9a-f]{16}\.bin$/.test(file))throw Error();
+    const res=await fetch('./'+file,{credentials:'omit'});
+    if(!res.ok)throw Error();
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
+    if(ticket!==request)return;
+    frame.srcdoc=new TextDecoder().decode(clear);
+    frame.hidden=false;statusBox.hidden=true;
+  }catch{
+    if(ticket!==request)return;
+    manifest=null;
+    notice(frame.title+'加载失败，请检查网络或重新打开完整分享链接。',true);
+  }
 }
-openChart();
-window.addEventListener('hashchange',openChart);
-</script>
-</body></html>
+async function init(){
+  const ticket=++request;
+  key=null;manifest=null;active=0;
+  for(const f of frames){f.hidden=true;f.removeAttribute('srcdoc')}
+  nav.hidden=true;
+  const code=location.hash.slice(1).replace(/^k=/,'').split(/[?#&]/,1)[0];
+  if(!/^[A-Za-z0-9_-]{43}$/.test(code)){notice('请扫描原谱系图二维码，或打开包含查看码的完整微信链接。');return}
+  if(!globalThis.crypto?.subtle){notice('请复制完整链接，用手机系统浏览器打开。');return}
+  const raw=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+  const imported=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+  if(ticket!==request)return;
+  key=imported;nav.hidden=false;select(0);
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i));
+retry.onclick=()=>select(active);
+window.addEventListener('hashchange',init);
+init();
+</script></body></html>
