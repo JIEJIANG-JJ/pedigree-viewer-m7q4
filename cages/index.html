@@ -35,7 +35,11 @@ async function openChart(){
  try{
    const keyBytes=Uint8Array.from(atob(encoded.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
    const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['decrypt']);
-   const response=await fetch('./chart-0650485c96a8e122.bin',{credentials:'omit',referrerPolicy:'no-referrer'});
+   const latest=await fetch('./current.json?t='+Date.now(),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+   if(!latest.ok)throw new Error('missing version');
+   const {cages}=await latest.json();
+   if(!/^chart-[0-9a-f]{16}\.bin$/.test(cages))throw new Error('invalid version');
+   const response=await fetch('./'+cages,{credentials:'omit',referrerPolicy:'no-referrer'});
    if(!response.ok)throw new Error('chart fetch');
    const bytes=new Uint8Array(await response.arrayBuffer());
    const content=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12));
@@ -49,5 +53,6 @@ async function openChart(){
 }
 openChart();
 window.addEventListener('hashchange',openChart);
+window.addEventListener('pageshow',event=>{if(event.persisted)openChart()});
 </script>
 </body></html>
